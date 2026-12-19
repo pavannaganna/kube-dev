@@ -3,4 +3,5 @@ join.sh
 kubeconfig
 *.log
 kubeconfig-remote
+babyline-backups/
 registry/
