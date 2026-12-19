@@ -164,6 +164,20 @@ Take one by hand:
 vagrant ssh kube-dev-master -c "kubectl --kubeconfig /vagrant/kubeconfig -n babyline exec mysql-0 -c mysql -- sh /scripts/backup.sh"
 ```
 
+### Daily copy to D:
+
+The Windows scheduled task **kube-dev BabyLine backup** runs `host-backup.ps1` daily at 02:00 (or as soon
+as possible after, if the PC was off). It takes a fresh dump when kube-dev-master is running, then copies
+all dumps to `D:\kube-dev-backups\babyline\` (new files only; nothing is ever deleted there). It logs
+to `D:\kube-dev-backups\backup.log`. It runs as your user, only while you are signed in.
+
+```powershell
+Start-ScheduledTask 'kube-dev BabyLine backup'                     # run now
+Get-ScheduledTaskInfo 'kube-dev BabyLine backup'                   # last result / next run
+Set-ScheduledTask 'kube-dev BabyLine backup' -Trigger (New-ScheduledTaskTrigger -Daily -At 23:00)   # change time
+Unregister-ScheduledTask 'kube-dev BabyLine backup' -Confirm:$false  # remove
+```
+
 ## Troubleshooting
 
 - `x509: certificate signed by unknown authority` from kubectl on Windows: an antivirus HTTPS scanner
