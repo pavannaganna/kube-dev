@@ -9,6 +9,12 @@ BOX          = "bento/ubuntu-24.04"
 NETWORK      = "192.168.56"       # VirtualBox host-only network (host = .1)
 POD_CIDR     = "10.244.0.0/16"
 
+# Windows host's LAN IP (interface with the default route): the registry is published at <it>:5000
+# and its TLS cert names it. Override with REGISTRY_HOST_IP=... if the guess is wrong.
+require "socket"
+REGISTRY_HOST_IP = ENV["REGISTRY_HOST_IP"] ||
+  (UDPSocket.open { |s| s.connect("192.0.2.1", 9); s.addr.last } rescue "127.0.0.1")
+
 NODES = [
   { name: "#{CLUSTER_NAME}-master",  ip: "#{NETWORK}.10", cpus: 2, mem: 4096, role: "master" },
   { name: "#{CLUSTER_NAME}-worker1", ip: "#{NETWORK}.11", cpus: 2, mem: 4096, role: "worker" },
@@ -36,6 +42,8 @@ Vagrant.configure("2") do |config|
       if node[:name] == "#{CLUSTER_NAME}-worker1"
         m.vm.network "forwarded_port", id: "traefik-http",  guest: 80,  host: 8080, host_ip: "0.0.0.0"
         m.vm.network "forwarded_port", id: "traefik-https", guest: 443, host: 8443, host_ip: "0.0.0.0"
+        # LAN access: <windows-host-IP>:5000 -> registry NodePort 30500
+        m.vm.network "forwarded_port", id: "registry", guest: 30500, host: 5000, host_ip: "0.0.0.0"
       end
 
       m.vm.provider "virtualbox" do |vb|
@@ -53,9 +61,15 @@ Vagrant.configure("2") do |config|
           env: { "NODE_IP" => node[:ip], "POD_CIDR" => POD_CIDR, "NETWORK" => NETWORK,
                  "CLUSTER_NAME" => CLUSTER_NAME }
         m.vm.provision "traefik", type: "shell", path: "scripts/traefik.sh"
+        m.vm.provision "registry", type: "shell", path: "scripts/registry.sh",
+          env: { "REGISTRY_HOST_IP" => REGISTRY_HOST_IP, "NODE_IPS" => NODES.map { |n| n[:ip] }.join(" ") }
       else
         m.vm.provision "worker", type: "shell", path: "scripts/worker.sh"
       end
+
+      # containerd trusts the registry CA (created by the master's "registry" step)
+      m.vm.provision "registry-trust", type: "shell", path: "scripts/registry-trust.sh",
+        env: { "REGISTRY_HOST_IP" => REGISTRY_HOST_IP }
     end
   end
 end

@@ -78,12 +78,82 @@ kubectl --kubeconfig ./kubeconfig-remote get nodes
 
 If the host's LAN IP changes, edit the `server:` line in `kubeconfig-remote`.
 
+## Private image registry
+
+A Docker registry (`registry:2`, TLS + username/password) runs in namespace `registry` on a 10 Gi
+`local-path` volume. Its two addresses:
+
+| From                    | Address                  |
+|-------------------------|--------------------------|
+| other machines (push)   | `<windows-host-IP>:5000` (worker1 forwards it to NodePort 30500) |
+| cluster nodes (pull)    | `<windows-host-IP>:5000` or `localhost:30500` |
+
+`vagrant up` sets it up (`scripts/registry.sh` on the master, `scripts/registry-trust.sh` on every node).
+It writes everything secret to `registry\` (gitignored):
+
+- `credentials`: `REGISTRY_USER` / `REGISTRY_PASSWORD`
+- `ca.crt`: the CA clients must trust (`ca.key` stays here)
+- `tls.crt` / `tls.key`: the server certificate, valid for the host's LAN IP, `localhost` and the node IPs
+
+The host IP is the Windows interface with the default route; set `REGISTRY_HOST_IP` to override it.
+
+Allow inbound traffic once (elevated PowerShell):
+
+```powershell
+New-NetFirewallRule -DisplayName "kube-dev registry 5000" -Direction Inbound -Protocol TCP -LocalPort 5000 -Action Allow -Profile Private
+```
+
+### Push from another machine
+
+Copy `registry\ca.crt` there and trust it for the registry address, then log in and push:
+
+```bash
+# Linux Docker: per-registry CA (no daemon restart needed)
+sudo mkdir -p /etc/docker/certs.d/192.168.1.169:5000
+sudo cp ca.crt /etc/docker/certs.d/192.168.1.169:5000/ca.crt
+# macOS / Windows Docker Desktop: add ca.crt to the OS trust store (Keychain / "Trusted Root
+# Certification Authorities") and restart Docker Desktop
+
+docker login 192.168.1.169:5000            # user and password from registry/credentials
+docker tag myapp:1.0 192.168.1.169:5000/myapp:1.0
+docker push 192.168.1.169:5000/myapp:1.0
+```
+
+### Pull in the cluster
+
+The `regcred` pull secret is attached to the `default` ServiceAccount of namespace `default`, so pods
+need no `imagePullSecrets` of their own:
+
+```yaml
+image: 192.168.1.169:5000/myapp:1.0
+```
+
+For another namespace:
+
+```powershell
+vagrant ssh kube-dev-master -c "sudo REGISTRY_HOST_IP=192.168.1.169 bash /vagrant/scripts/registry-pull-secret.sh <namespace>"
+```
+
+### If the host's LAN IP changes
+
+Image names contain the IP, so reserve it in your router if you can. Otherwise:
+
+```powershell
+vagrant provision --provision-with registry,registry-trust
+vagrant ssh kube-dev-master -c "sudo REGISTRY_HOST_IP=<new-IP> bash /vagrant/scripts/registry-pull-secret.sh default <other namespaces>"
+```
+
+The CA and password stay the same; the server certificate is reissued for the new IP. Re-tag and push
+images under the new address.
+
 ## Troubleshooting
 
 - `x509: certificate signed by unknown authority` from kubectl on Windows: an antivirus HTTPS scanner
   (seen with Norton Web/Mail Shield) is intercepting `https://192.168.56.10:6443` for that program.
   It applies per application: a normal PowerShell terminal works. If it hits your terminal too, add an
   exception for `192.168.56.10`. Fallback: `vagrant ssh kube-dev-master -c "kubectl get nodes"`.
+- Same Norton interception on `https://<host-IP>:5000` from programs on the Windows host itself
+  (the certificate's issuer reads "Norton Web/Mail Shield"). Other machines are not affected.
 
 ## Day-2
 

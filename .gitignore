@@ -3,3 +3,4 @@ join.sh
 kubeconfig
 *.log
 kubeconfig-remote
+registry/
