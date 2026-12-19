@@ -146,6 +146,24 @@ vagrant ssh kube-dev-master -c "sudo REGISTRY_HOST_IP=<new-IP> bash /vagrant/scr
 The CA and password stay the same; the server certificate is reissued for the new IP. Re-tag and push
 images under the new address.
 
+## BabyLine backups
+
+Kubernetes gets no warning when Vagrant powers off the VMs, so the Vagrantfile has a trigger that runs
+before every `vagrant destroy`, `halt` and `reload`. It runs BabyLine's MySQL backup
+(`kubectl -n babyline exec mysql-0 -c mysql -- sh /scripts/backup.sh`) inside the VM being stopped.
+Workers stop before the master, so the first run catches the cluster intact; later runs print
+"BabyLine backup skipped" and the stop continues.
+
+Dumps land in `babyline-backups\` in this project folder (`/vagrant/babyline-backups` in the VMs,
+`/backups` in the MySQL pod) as `babyline-<UTC timestamp>.sql.gz`, so they survive `vagrant destroy`.
+When the cluster is recreated, MySQL restores the newest dump automatically.
+
+Take one by hand:
+
+```powershell
+vagrant ssh kube-dev-master -c "kubectl --kubeconfig /vagrant/kubeconfig -n babyline exec mysql-0 -c mysql -- sh /scripts/backup.sh"
+```
+
 ## Troubleshooting
 
 - `x509: certificate signed by unknown authority` from kubectl on Windows: an antivirus HTTPS scanner

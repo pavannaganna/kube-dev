@@ -28,6 +28,15 @@ Vagrant.configure("2") do |config|
   config.vm.box = BOX
   config.vm.box_check_update = false
 
+  # Back up BabyLine's MySQL to /vagrant/babyline-backups before any VM stops.
+  # Runs inside the VM being stopped. Vagrant stops workers before the master, so the
+  # first run catches the cluster whole; later runs fail harmlessly.
+  config.trigger.before [:destroy, :halt, :reload] do |t|
+    t.name = "BabyLine MySQL backup"
+    t.on_error = :continue
+    t.run_remote = { inline: "kubectl --kubeconfig /vagrant/kubeconfig -n babyline exec mysql-0 -c mysql -- sh /scripts/backup.sh || echo 'BabyLine backup skipped: cluster or MySQL not running'" }
+  end
+
   NODES.each do |node|
     config.vm.define node[:name] do |m|
       m.vm.hostname = node[:name]
