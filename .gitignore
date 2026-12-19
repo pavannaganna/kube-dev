@@ -1,0 +1,5 @@
+.vagrant/
+join.sh
+kubeconfig
+*.log
+kubeconfig-remote
