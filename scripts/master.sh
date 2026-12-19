@@ -15,8 +15,9 @@ cp /etc/kubernetes/admin.conf /home/vagrant/.kube/config
 chown -R vagrant:vagrant /home/vagrant/.kube
 export KUBECONFIG=/etc/kubernetes/admin.conf
 
-# kubeconfig for the Windows host (cluster/context renamed to kube-dev)
+# kubeconfig for the Windows host (cluster/context/user renamed so it merges cleanly with other configs)
 sed -e "s/kubernetes-admin@kubernetes/${CLUSTER_NAME}/g" \
+    -e "s/kubernetes-admin$/${CLUSTER_NAME}-admin/" \
     -e "s/name: kubernetes$/name: ${CLUSTER_NAME}/" \
     -e "s/cluster: kubernetes$/cluster: ${CLUSTER_NAME}/" \
     /etc/kubernetes/admin.conf > /vagrant/kubeconfig
