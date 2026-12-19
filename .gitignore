@@ -5,3 +5,4 @@ kubeconfig
 kubeconfig-remote
 babyline-backups/
 registry/
+grafana/

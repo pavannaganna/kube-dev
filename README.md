@@ -146,6 +146,80 @@ vagrant ssh kube-dev-master -c "sudo REGISTRY_HOST_IP=<new-IP> bash /vagrant/scr
 The CA and password stay the same; the server certificate is reissued for the new IP. Re-tag and push
 images under the new address.
 
+## Monitoring (Prometheus + Grafana)
+
+`kube-prometheus-stack` runs in namespace `monitoring`: Prometheus (7 days / 9 GB retention on a 10 Gi
+`local-path` volume), Alertmanager, Grafana (2 Gi volume), node-exporter on every node and
+kube-state-metrics. Values: `manifests\monitoring-values.yaml`. `vagrant up` installs it
+(`scripts/monitoring.sh`); re-run after editing the values:
+
+```powershell
+vagrant provision kube-dev-master --provision-with monitoring
+```
+
+| UI           | URL                                 |
+|--------------|-------------------------------------|
+| Grafana      | http://grafana.kube-dev.local       |
+| Prometheus   | http://prometheus.kube-dev.local    |
+| Alertmanager | http://alertmanager.kube-dev.local  |
+
+Add them to the hosts file next to `whoami` (`192.168.56.11  grafana.kube-dev.local prometheus.kube-dev.local alertmanager.kube-dev.local`).
+The Grafana login is in `grafana\credentials` (gitignored). Prometheus and Alertmanager have no login:
+anyone who can reach Traefik (including the LAN through `:8080` with the right Host header) can read them.
+
+Cluster metrics are scraped out of the box, including the control plane: the script makes
+controller-manager, scheduler, etcd metrics and kube-proxy listen on the node IP instead of 127.0.0.1.
+Grafana ships ~30 dashboards (Kubernetes / Compute Resources, Node Exporter, etc.).
+
+### Exporting metrics from your app
+
+Serve Prometheus metrics over HTTP (usually `/metrics`), then pick one way to have them scraped.
+
+**1. Pod annotations** (simplest; `manifests\podinfo.yaml` does this):
+
+```yaml
+spec:
+  template:
+    metadata:
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"       # container port; default: the ports the pod declares
+        prometheus.io/path: /metrics     # default /metrics
+        prometheus.io/scheme: http       # or https
+```
+
+**2. ServiceMonitor or PodMonitor** (more control: interval, relabelling, TLS, auth). Put it in your
+app's namespace; no special labels are needed, Prometheus picks up monitors from every namespace:
+
+```yaml
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: myapp
+  namespace: myapp
+spec:
+  selector:
+    matchLabels: { app: myapp }      # labels of the Service
+  endpoints:
+    - port: http                     # the Service port's *name*
+      path: /metrics
+      interval: 30s
+```
+
+Don't use both for the same pods, or they're scraped twice.
+
+**Alerts:** a `PrometheusRule` in any namespace is loaded the same way. Alertmanager has no receivers
+configured; add an `AlertmanagerConfig` (any namespace) to send alerts somewhere.
+
+**Dashboards:** a ConfigMap labelled `grafana_dashboard: "1"`, in any namespace, holding a dashboard
+JSON, appears in Grafana within a minute (annotation `grafana_folder: <name>` picks the folder).
+
+**Push instead of scrape** (short jobs, OpenTelemetry SDKs), inside the cluster:
+- OTLP/HTTP: `http://monitoring-kube-prometheus-prometheus.monitoring:9090/api/v1/otlp/v1/metrics`
+- Prometheus remote-write: `http://monitoring-kube-prometheus-prometheus.monitoring:9090/api/v1/write`
+
+Check what's scraped at http://prometheus.kube-dev.local/targets.
+
 ## BabyLine backups
 
 Kubernetes gets no warning when Vagrant powers off the VMs, so the Vagrantfile has a trigger that runs

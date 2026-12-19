@@ -6,6 +6,10 @@ export DEBIAN_FRONTEND=noninteractive
 # /etc/hosts entries for all nodes
 grep -q "kube-dev-master" /etc/hosts || echo "$HOSTS" >> /etc/hosts
 
+# NTP: the box ships timesyncd stopped. Without it the kernel reports the clock unsynchronised
+# and Prometheus' NodeClockNotSynchronising alert fires.
+systemctl enable --now systemd-timesyncd
+
 # Disable swap
 swapoff -a
 sed -ri '/\sswap\s/s/^/#/' /etc/fstab

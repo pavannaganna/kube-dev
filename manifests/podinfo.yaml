@@ -11,6 +11,10 @@ spec:
   template:
     metadata:
       labels: { app: podinfo }
+      annotations:            # scraped by Prometheus' kubernetes-pods job
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9898"
+        prometheus.io/path: /metrics
     spec:
       containers:
         - name: podinfo

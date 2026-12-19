@@ -72,6 +72,9 @@ Vagrant.configure("2") do |config|
         m.vm.provision "traefik", type: "shell", path: "scripts/traefik.sh"
         m.vm.provision "registry", type: "shell", path: "scripts/registry.sh",
           env: { "REGISTRY_HOST_IP" => REGISTRY_HOST_IP, "NODE_IPS" => NODES.map { |n| n[:ip] }.join(" ") }
+        # Prometheus + Grafana. Runs before the workers exist, so it doesn't wait for the pods.
+        m.vm.provision "monitoring", type: "shell", path: "scripts/monitoring.sh",
+          env: { "HELM_WAIT" => "false" }
       else
         m.vm.provision "worker", type: "shell", path: "scripts/worker.sh"
       end

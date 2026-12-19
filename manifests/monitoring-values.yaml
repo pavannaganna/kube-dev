@@ -1,0 +1,149 @@
+# Helm values for kube-prometheus-stack (Prometheus Operator, Prometheus, Alertmanager, Grafana,
+# node-exporter, kube-state-metrics). Installed by scripts/monitoring.sh into namespace "monitoring".
+#
+# How apps get scraped (see README "Monitoring"):
+#   1. ServiceMonitor / PodMonitor / PrometheusRule / ScrapeConfig in ANY namespace, no special labels
+#   2. Pod annotations: prometheus.io/scrape: "true" (+ optional prometheus.io/port, /path, /scheme)
+#   3. Grafana dashboards: ConfigMap labelled grafana_dashboard: "1" in ANY namespace
+
+crds:
+  enabled: true
+
+# kubeadm control plane: scripts/monitoring.sh makes these listen on the node IP
+kubeControllerManager: { enabled: true }
+kubeScheduler: { enabled: true }
+kubeEtcd: { enabled: true }
+kubeProxy: { enabled: true }
+
+prometheus:
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    hosts: [prometheus.kube-dev.local]
+    paths: [/]
+  prometheusSpec:
+    # Pick up monitors and rules from every namespace, whatever their labels
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+    serviceMonitorNamespaceSelector: {}
+    podMonitorNamespaceSelector: {}
+    probeNamespaceSelector: {}
+    ruleNamespaceSelector: {}
+    scrapeConfigNamespaceSelector: {}
+
+    scrapeInterval: 30s
+    retention: 7d
+    retentionSize: 9GB
+    # Push instead of scrape: Prometheus remote-write and OTLP (/api/v1/otlp/v1/metrics)
+    enableRemoteWriteReceiver: true
+    enableOTLPReceiver: true
+    resources:
+      requests: { cpu: 200m, memory: 512Mi }
+      limits: { memory: 2Gi }
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: local-path
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests: { storage: 10Gi }
+
+    # Annotation-based discovery for pods that don't want a ServiceMonitor
+    additionalScrapeConfigs:
+      - job_name: kubernetes-pods
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: "true"
+          - source_labels: [__meta_kubernetes_pod_phase]
+            action: drop
+            regex: (Pending|Succeeded|Failed)
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scheme]
+            action: replace
+            regex: (https?)
+            target_label: __scheme__
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            regex: (.+)
+            target_label: __metrics_path__
+          - source_labels: [__meta_kubernetes_pod_ip, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: (.+);(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - action: labelmap
+            regex: __meta_kubernetes_pod_label_(.+)
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_container_name]
+            target_label: container
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
+
+alertmanager:
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    hosts: [alertmanager.kube-dev.local]
+    paths: [/]
+  alertmanagerSpec:
+    # Pick up AlertmanagerConfig objects from every namespace
+    alertmanagerConfigSelector: {}
+    alertmanagerConfigNamespaceSelector: {}
+    resources:
+      requests: { cpu: 20m, memory: 64Mi }
+      limits: { memory: 256Mi }
+
+grafana:
+  admin:
+    existingSecret: grafana-admin       # created by scripts/monitoring.sh from grafana/credentials
+    userKey: admin-user
+    passwordKey: admin-password
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    hosts: [grafana.kube-dev.local]
+    path: /
+  persistence:
+    enabled: true
+    storageClassName: local-path
+    size: 2Gi
+  # The sidecars reload dashboards and datasources, so the RWO volume needs Recreate
+  deploymentStrategy: { type: Recreate }
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: true
+    datasources:
+      enabled: true
+      searchNamespace: ALL
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+prometheusOperator:
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+kube-state-metrics:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+prometheus-node-exporter:
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 128Mi }
