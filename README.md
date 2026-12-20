@@ -220,6 +220,42 @@ JSON, appears in Grafana within a minute (annotation `grafana_folder: <name>` pi
 
 Check what's scraped at http://prometheus.kube-dev.local/targets.
 
+### Traefik metrics, alerts and access logs
+
+Traefik passes backend status codes through, so its metrics show every 502/503/504 an app behind the
+ingress returns (for example a web tier's proxy answering 502 while its API pod restarts).
+`scripts/traefik.sh` turns on:
+
+- Prometheus metrics on the `metrics` entrypoint (`:9100/metrics`) with entrypoint, router and service
+  labels and latency buckets from 5 ms to 10 s, a `traefik-metrics` Service and a ServiceMonitor
+  (`job="traefik"`, 15 s, `honorLabels` so Traefik's own `service` label is kept). Main series:
+  `traefik_service_requests_total{service,code,method}`, `traefik_router_requests_total{router,service,code}`,
+  `traefik_service_request_duration_seconds_bucket`, `traefik_open_connections{entrypoint}`.
+- JSON access logs on stdout, one line per request (`DownstreamStatus`, `RouterName`, `ServiceName`,
+  `Duration` in ns): `kubectl -n traefik logs ds/traefik -f`.
+- A DaemonSet update strategy of one node at a time (`maxUnavailable: 1`, `maxSurge: 0`): the chart's
+  surge default never finishes a rollout, because the new pod can't bind hostPort 80/443.
+
+The ServiceMonitor needs the Prometheus Operator CRDs, so on a fresh `vagrant up` `scripts/monitoring.sh`
+re-runs `traefik.sh` after installing kube-prometheus-stack, then applies:
+
+- `manifests\traefik-alerts.yaml`: PrometheusRule `traefik` with `TraefikServiceHigh5xxRatio` (over 5% 5xx
+  per service for 5 min, at more than 0.1 req/s), `TraefikGatewayErrors` (502/503/504 over 0.1 req/s per
+  service and code for 2 min), `TraefikTargetDown` and `TraefikTargetMissing`.
+- `manifests\traefik-dashboard.yaml`: the Grafana dashboard **Traefik ingress**
+  (http://grafana.kube-dev.local/d/traefik-ingress): requests/s by status class and code, 5xx and
+  502/503/504 per service and router, 5xx ratio, p50/p95/p99 latency per service, open connections.
+
+After editing either:
+
+```powershell
+vagrant provision kube-dev-master --provision-with traefik       # Traefik values
+kubectl apply -f manifests\traefik-alerts.yaml -f manifests\traefik-dashboard.yaml
+```
+
+`http://<windows-host-IP>:8080/status/502` (podinfo, catch-all ingress) returns a 502 on demand, for
+testing the panels and alerts.
+
 ## BabyLine backups
 
 Kubernetes gets no warning when Vagrant powers off the VMs, so the Vagrantfile has a trigger that runs

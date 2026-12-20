@@ -62,5 +62,12 @@ WAIT_ARGS=(--wait --timeout 15m)
 helm upgrade --install monitoring prometheus-community/kube-prometheus-stack --version "$CHART_VERSION" \
   --namespace monitoring -f /vagrant/manifests/monitoring-values.yaml "${WAIT_ARGS[@]}"
 
+# --- Traefik observability ---------------------------------------------------------
+# traefik.sh only creates its ServiceMonitor once the CRDs above exist: re-run it if it hasn't yet.
+if ! kubectl -n traefik get servicemonitor traefik >/dev/null 2>&1; then
+  bash /vagrant/scripts/traefik.sh
+fi
+kubectl apply -f /vagrant/manifests/traefik-alerts.yaml -f /vagrant/manifests/traefik-dashboard.yaml
+
 echo "Grafana: http://grafana.kube-dev.local (login in grafana/credentials)"
 echo "Prometheus: http://prometheus.kube-dev.local  Alertmanager: http://alertmanager.kube-dev.local"

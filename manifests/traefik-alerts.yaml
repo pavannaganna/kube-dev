@@ -1,0 +1,57 @@
+# Alerts on Traefik's own metrics (scripts/traefik.sh enables them; job="traefik").
+# Traefik passes backend status codes through, so these catch 502/503/504 from any app behind the
+# ingress, e.g. a web tier's proxy answering 502 while its API pod is OOMKilled.
+# Prometheus loads PrometheusRules from every namespace, whatever their labels.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: traefik
+  namespace: traefik
+  labels:
+    app.kubernetes.io/name: traefik
+spec:
+  groups:
+    - name: traefik
+      rules:
+        - alert: TraefikServiceHigh5xxRatio
+          annotations:
+            summary: 'Traefik service {{ $labels.service }}: {{ $value | humanizePercentage }} of requests return 5xx'
+            description: >-
+              More than 5% of requests to {{ $labels.service }} returned 5xx for 5 minutes (at more than
+              0.1 req/s). Check the backend pods (restarts, OOMKilled) and the Traefik dashboard.
+          expr: |
+            (
+              sum by (service) (rate(traefik_service_requests_total{job="traefik", code=~"5.."}[5m]))
+                / sum by (service) (rate(traefik_service_requests_total{job="traefik"}[5m]))
+            ) > 0.05
+            and sum by (service) (rate(traefik_service_requests_total{job="traefik"}[5m])) > 0.1
+          for: 5m
+          labels:
+            severity: warning
+        - alert: TraefikGatewayErrors
+          annotations:
+            summary: 'Traefik service {{ $labels.service }}: {{ $value | humanize }} req/s answered {{ $labels.code }}'
+            description: >-
+              {{ $labels.code }} (bad gateway / unavailable / gateway timeout) responses for {{ $labels.service }}
+              above 0.1 req/s for 2 minutes. Usually the backend is down, restarting or too slow.
+          expr: |
+            sum by (service, code) (rate(traefik_service_requests_total{job="traefik", code=~"502|503|504"}[2m])) > 0.1
+          for: 2m
+          labels:
+            severity: warning
+        - alert: TraefikTargetDown
+          annotations:
+            summary: 'Prometheus cannot scrape Traefik {{ $labels.instance }}'
+            description: Traefik's metrics endpoint is down or unreachable, so ingress errors go unseen.
+          expr: up{job="traefik"} == 0
+          for: 5m
+          labels:
+            severity: warning
+        - alert: TraefikTargetMissing
+          annotations:
+            summary: Prometheus has no Traefik scrape target
+            description: The traefik ServiceMonitor finds no endpoints (re-run scripts/traefik.sh?).
+          expr: absent(up{job="traefik"})
+          for: 10m
+          labels:
+            severity: warning
