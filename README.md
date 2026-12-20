@@ -243,7 +243,7 @@ re-runs `traefik.sh` after installing kube-prometheus-stack, then applies:
   per service for 5 min, at more than 0.1 req/s), `TraefikGatewayErrors` (502/503/504 over 0.1 req/s per
   service and code for 2 min), `TraefikTargetDown` and `TraefikTargetMissing`.
 - `manifests\traefik-dashboard.yaml`: the Grafana dashboard **Traefik ingress**
-  (http://grafana.kube-dev.local/d/traefik-ingress): requests/s by status class and code, 5xx and
+  (http://grafana.kube-dev.local:8080/d/traefik-ingress): requests/s by status class and code, 5xx and
   502/503/504 per service and router, 5xx ratio, p50/p95/p99 latency per service, open connections.
 
 After editing either:
