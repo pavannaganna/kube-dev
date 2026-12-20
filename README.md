@@ -288,6 +288,25 @@ Set-ScheduledTask 'kube-dev BabyLine backup' -Trigger (New-ScheduledTaskTrigger 
 Unregister-ScheduledTask 'kube-dev BabyLine backup' -Confirm:$false  # remove
 ```
 
+## Start automatically after Windows restarts
+
+The scheduled task **kube-dev autostart** runs `host-autostart.ps1` 1 minute after you sign in: it runs
+`vagrant up` (a no-op for running VMs, no re-provisioning), waits up to 5 minutes for all nodes to be
+Ready, and logs to `autostart.log`.
+
+It needs a signed-in session. So that Windows Update restarts sign you back in, turn on Settings >
+Accounts > Sign-in options > *Use my sign-in info to automatically finish setting up after an update*.
+To start without anyone signing in, set the task to *Run whether user is logged on or not* in Task
+Scheduler and add an *At startup* trigger (Windows asks for your password).
+
+```powershell
+Start-ScheduledTask 'kube-dev autostart'                       # run now
+Unregister-ScheduledTask 'kube-dev autostart' -Confirm:$false  # remove
+```
+
+A Windows restart kills the VMs without a clean shutdown (and without the BabyLine backup trigger).
+Run `vagrant halt` before a planned restart.
+
 ## Troubleshooting
 
 - `x509: certificate signed by unknown authority` from kubectl on Windows: an antivirus HTTPS scanner
