@@ -220,6 +220,31 @@ JSON, appears in Grafana within a minute (annotation `grafana_folder: <name>` pi
 
 Check what's scraped at http://prometheus.kube-dev.local/targets.
 
+### Windows host metrics (Glances)
+
+An exporter-only Glances 5 (no UI) runs on the Windows host and serves Prometheus metrics on
+`http://192.168.56.1:9091/metrics`, the host's address on the VirtualBox host-only network, so only the
+VMs and the host reach it. With `nvidia-ml-py` it also reports the NVIDIA T1000 (load, memory, temperature,
+fan). Glances can't read the Intel UHD 770.
+
+- `host-glances.ps1` creates a venv in `%USERPROFILE%\.kube-dev-glances\`, installs `glances`,
+  `prometheus_client` and `nvidia-ml-py`, and registers the scheduled task **kube-dev Glances exporter**,
+  which runs at logon and restarts Glances 10 s after any exit (logged to `exporter.log` there). Re-run it to
+  upgrade. pip is pointed at a PEM export of the Windows root store, because Norton's HTTPS scanning breaks
+  pip's own CA list.
+- `manifests\host-glances.yaml`: a selector-less Service, an Endpoints object for `192.168.56.1:9091` and a
+  ServiceMonitor (`job="host-glances"`, `instance="windows-host"`, 15 s interval).
+- `manifests\host-dashboard.yaml`: the Grafana dashboard **Windows host (Glances)**
+  (http://grafana.kube-dev.local/d/windows-host-glances), with overview, CPU, memory, GPU, disk and network panels.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\host-glances.ps1      # install / upgrade + (re)start
+kubectl apply -f manifests\host-glances.yaml -f manifests\host-dashboard.yaml
+Get-ScheduledTaskInfo 'kube-dev Glances exporter'              # state; or read exporter.log
+```
+
+This exporter is separate from a hand-started `glances -w` web UI on `:61208`; the two don't conflict.
+
 ### Traefik metrics, alerts and access logs
 
 Traefik passes backend status codes through, so its metrics show every 502/503/504 an app behind the
